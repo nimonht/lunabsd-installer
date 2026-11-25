@@ -65,6 +65,7 @@ class Installer(QObject):
         self._wifiBusy = False
         self._wifiError = ""
         self._wifiState = ""
+        self._wifiCountry = ""
         self._installing = False
         self._progress = backend.Progress()
         self._log = []
@@ -226,6 +227,35 @@ class Installer(QObject):
     def wifiState(self):
         return self._wifiState
 
+    @pyqtProperty(str, notify=wifiChanged)
+    def wifiCountry(self):
+        """The Wi-Fi country in use (its channels), e.g. VN; "" when unknown."""
+        return self._wifiCountry
+
+    @pyqtSlot(str)
+    def setWifiCountry(self, code):
+        """Use this country's Wi-Fi channels (for when no access point
+        announces the country), then search again."""
+        code = code.strip().upper()
+        if self._wifiBusy or not code:
+            return
+        self._wifiBusy, self._wifiError, self._wifiState = True, "", "Setting the Wi-Fi country to %s..." % code
+        self.wifiChanged.emit()
+
+        def done(rc, out):
+            self._wifiBusy, self._wifiState = False, ""
+            if rc != 0:
+                msg = out.strip().splitlines()[-1] if out.strip() else "Could not set the Wi-Fi country."
+                self._wifiError = msg.replace("luna-wifi: ", "").capitalize()
+                self.wifiChanged.emit()
+                return
+            self._wifiCountry = code
+            self.scanWifi()
+        if self._demo:
+            QTimer.singleShot(600, lambda: done(0, "country %s" % code))
+            return
+        self._run(self._asRoot + [WIFI, "country", code], done)
+
     @pyqtProperty(bool, notify=probeChanged)
     def hasWifiCard(self):
         return any(r["text"].startswith("Wi-Fi:") and r["status"] == "OK"
@@ -242,6 +272,11 @@ class Installer(QObject):
             return
         self._run(self._asRoot + [WIFI, "scan"], self._scanDone)
 
+    def _countryRead(self, code, out):
+        if code == 0 and out.strip():
+            self._wifiCountry = out.strip().splitlines()[-1]
+            self.wifiChanged.emit()
+
     def _scanDone(self, code, out):
         nets = []
         for line in out.splitlines():
@@ -253,6 +288,9 @@ class Installer(QObject):
         if code != 0:
             self._wifiError = out.strip().splitlines()[-1] if out.strip() else "Scanning failed."
         self.wifiChanged.emit()
+        if not self._demo:
+            # (after the scan: both may have to make the Wi-Fi interface)
+            self._run(self._asRoot + [WIFI, "country"], self._countryRead)
 
     @pyqtSlot(str, str)
     def connectWifi(self, ssid, password):

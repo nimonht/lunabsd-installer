@@ -119,6 +119,38 @@ LPage {
                         onClicked: installer.connectWifi(page.chosen, page.chosenSecurity === "open" ? "" : wifiPassword.text)
                     }
                 }
+                // Which channels Wi-Fi may use depends on the country. The live
+                // system finds it from the access points around; not all of
+                // them say, and then a network can be missing from the list.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    spacing: 16
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignBottom
+                        wrapMode: Text.Wrap
+                        color: app.cSoft
+                        text: "Wi-Fi country: " + (installer.wifiCountry !== "" ? installer.wifiCountry : "not known")
+                              + ". Your network is missing? Enter your country's two-letter code (DE, VN, US...): the channels Wi-Fi may use depend on it."
+                    }
+                    LField {
+                        id: countryField
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 120
+                        label: "Country"
+                        placeholder: "VN"
+                        field.maximumLength: 2
+                        onAccepted: countryButton.clicked()
+                    }
+                    LButton {
+                        id: countryButton
+                        Layout.alignment: Qt.AlignBottom
+                        text: "Use"
+                        enabled: !installer.wifiBusy && /^[A-Za-z]{2}$/.test(countryField.text)
+                        onClicked: installer.setWifiCountry(countryField.text)
+                    }
+                }
                 Label {
                     visible: text !== ""
                     Layout.fillWidth: true
