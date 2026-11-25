@@ -19,6 +19,7 @@
 set -u
 
 CONF=/etc/wpa_supplicant.conf
+TAB=$(printf '\t')
 CARRY=/tmp/bsdinstall_etc
 # lib/ of the repository this runs from, else the installed copy
 _lib=$(cd "$(dirname "$0")/../lib" 2>/dev/null && pwd)
@@ -46,7 +47,8 @@ wlan_if() {
 	ifconfig "$_w" up 2>/dev/null
 	# wpa_supplicant must be running for wpa_cli
 	if ! wpa_cli -i "$_w" ping > /dev/null 2>&1; then
-		wpa_supplicant -B -i "$_w" -c "$CONF" -D bsd > /dev/null 2>&1 || true
+		# (the pidfile rc.d/wpa_supplicant uses, so that netif can stop it)
+		wpa_supplicant -B -P "/var/run/wpa_supplicant/$_w.pid" -i "$_w" -c "$CONF" -D bsd > /dev/null 2>&1 || true
 		sleep 1
 	fi
 	echo "$_w"
@@ -64,20 +66,26 @@ scan)
 	# both bands, listening only (not asking) on the channels where that is
 	# the rule (5 GHz radar channels, 12-13): several seconds
 	sleep 8
-	# bssid freq signal flags ssid -> one line per network name, strongest
+	# bssid freq signal flags ssid -> one line per network name, strongest;
+	# the names as wpa_cli escapes them (\xNN...), made plain at the end
 	wpa_cli -i "$w" scan_results 2>/dev/null | awk -F'\t' 'NR > 1 && $5 != "" {
 		sec = ($4 ~ /WPA|RSN|SAE/) ? "wpa" : (($4 ~ /WEP/) ? "wep" : "open")
 		if (!($5 in best) || $3 > best[$5]) { best[$5] = $3; s[$5] = sec }
-	} END { for (n in best) printf "%d\t%s\t%s\n", best[n], s[n], n }' | sort -rn
+	} END { for (n in best) printf "%d\t%s\t%s\n", best[n], s[n], n }' | sort -rn |
+	while IFS="$TAB" read -r sig sec essid; do
+		printf '%s\t%s\t%s\n' "$sig" "$sec" "$(wifi_ssid_unescape "$essid")"
+	done
 	;;
 connect)
 	ssid=${2:-}
 	[ -n "$ssid" ] || die "usage: luna-wifi connect SSID < password"
 	w=$(wlan_if) || die "no Wi-Fi card with a driver"
 	IFS= read -r pass || true
-	# Remove an earlier attempt for the same network.
-	for id in $(wpa_cli -i "$w" list_networks 2>/dev/null | awk -F'\t' -v s="$ssid" 'NR > 1 && $2 == s { print $1 }'); do
-		wpa_cli -i "$w" remove_network "$id" > /dev/null
+	# Remove an earlier attempt for the same network (names as wpa_cli
+	# escapes them).
+	wpa_cli -i "$w" list_networks 2>/dev/null | awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' |
+	while IFS="$TAB" read -r id essid; do
+		[ "$(wifi_ssid_unescape "$essid")" = "$ssid" ] && wpa_cli -i "$w" remove_network "$id" > /dev/null
 	done
 	id=$(wpa_cli -i "$w" add_network | tail -1)
 	case "$id" in *[!0-9]*|"") die "wpa_supplicant is not answering" ;; esac
@@ -127,8 +135,11 @@ status)
 	w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | grep -vx "$WIFI_PROBE_IF" | head -1)
 	[ -n "$w" ] || { printf 'none\t\t\n'; exit 0; }
 	wpa_cli -i "$w" status 2>/dev/null | awk -F= '
-		$1 == "wpa_state" { st = $2 } $1 == "ssid" { ss = $2 } $1 == "ip_address" { ip = $2 }
-		END { printf "%s\t%s\t%s\n", (st == "" ? "DISCONNECTED" : st), ss, ip }'
+		$1 == "wpa_state" { st = $2 } $1 == "ssid" { ss = substr($0, 6) } $1 == "ip_address" { ip = $2 }
+		END { printf "%s\t%s\t%s\n", (st == "" ? "DISCONNECTED" : st), ss, ip }' |
+	while IFS="$TAB" read -r st essid ip; do
+		printf '%s\t%s\t%s\n' "$st" "$(wifi_ssid_unescape "$essid")" "$ip"
+	done
 	;;
 *)
 	sed -n '3,15s/^# \{0,1\}//p' "$0"

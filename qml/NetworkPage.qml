@@ -141,7 +141,7 @@ LPage {
                         label: "Country"
                         placeholder: "VN"
                         field.maximumLength: 2
-                        onAccepted: countryButton.clicked()
+                        onAccepted: if (countryButton.enabled) countryButton.clicked()
                     }
                     LButton {
                         id: countryButton

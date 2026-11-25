@@ -38,6 +38,11 @@ def _read(path):
         return ""
 
 
+def sentence(text):
+    """A message as a sentence: its first letter in capitals, the rest as it is."""
+    return text[:1].upper() + text[1:]
+
+
 class Installer(QObject):
     probeChanged = pyqtSignal()
     networkChanged = pyqtSignal()
@@ -246,7 +251,7 @@ class Installer(QObject):
             self._wifiBusy, self._wifiState = False, ""
             if rc != 0:
                 msg = out.strip().splitlines()[-1] if out.strip() else "Could not set the Wi-Fi country."
-                self._wifiError = msg.replace("luna-wifi: ", "").capitalize()
+                self._wifiError = sentence(msg.replace("luna-wifi: ", ""))
                 self.wifiChanged.emit()
                 return
             self._wifiCountry = code
@@ -307,7 +312,7 @@ class Installer(QObject):
             else:
                 self._wifiState = ""
                 msg = out.strip().splitlines()[-1] if out.strip() else "Could not connect."
-                self._wifiError = msg.replace("luna-wifi: ", "").capitalize()
+                self._wifiError = sentence(msg.replace("luna-wifi: ", ""))
             self.wifiChanged.emit()
         if self._demo:
             def fake():
