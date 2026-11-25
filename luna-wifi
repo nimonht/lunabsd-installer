@@ -16,18 +16,26 @@ set -u
 
 CONF=/etc/wpa_supplicant.conf
 CARRY=/tmp/bsdinstall_etc
+# lib/ of the repository this runs from, else the installed copy
+_lib=$(cd "$(dirname "$0")/../lib" 2>/dev/null && pwd)
+[ -r "$_lib/wifi.sh" ] || _lib=/usr/local/share/freebsd-setup/lib
+FBS_LIB=${FBS_LIB:-$_lib}
+. "$FBS_LIB/wifi.sh"
 
 die() { echo "luna-wifi: $*" >&2; exit 1; }
 
 # The first Wi-Fi interface, created (and its wpa_supplicant started) when
 # the card appeared after the system started.
 wlan_if() {
-	_w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | head -1)
+	_w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | grep -vx "$WIFI_PROBE_IF" | head -1)
 	if [ -z "$_w" ]; then
 		_dev=$(sysctl -n net.wlan.devices 2>/dev/null | awk '{ print $1 }')
 		[ -n "$_dev" ] || return 1
 		[ -f "$CONF" ] || (umask 077; printf 'ctrl_interface=/var/run/wpa_supplicant\nctrl_interface_group=wheel\nupdate_config=1\n' > "$CONF")
+		# the country's channels (lib/wifi.sh), as luna_live does at start
+		_args=$(wifi_country_args "$(wifi_country_probe "$_dev")" || true)
 		sysrc "wlans_$_dev=wlan0" "ifconfig_wlan0=WPA DHCP" > /dev/null
+		[ -z "$_args" ] || sysrc "create_args_wlan0=$_args" > /dev/null
 		service netif start wlan0 > /dev/null 2>&1 || true
 		_w=wlan0
 	fi
@@ -49,7 +57,9 @@ devices)
 scan)
 	w=$(wlan_if) || die "no Wi-Fi card with a driver"
 	wpa_cli -i "$w" scan > /dev/null 2>&1
-	sleep 5
+	# both bands, listening only (not asking) on the channels where that is
+	# the rule (5 GHz radar channels, 12-13): several seconds
+	sleep 8
 	# bssid freq signal flags ssid -> one line per network name, strongest
 	wpa_cli -i "$w" scan_results 2>/dev/null | awk -F'\t' 'NR > 1 && $5 != "" {
 		sec = ($4 ~ /WPA|RSN|SAE/) ? "wpa" : (($4 ~ /WEP/) ? "wep" : "open")
@@ -92,9 +102,12 @@ connect)
 	install -m 600 "$CONF" "$CARRY/wpa_supplicant.conf"
 	_dev=$(sysctl -n "net.wlan.${w#wlan}.%parent" 2>/dev/null)
 	printf 'wlans_%s="%s"\nifconfig_%s="WPA DHCP"\n' "${_dev:-iwlwifi0}" "$w" "$w" > "$CARRY/rc.conf.net"
+	# and the Wi-Fi country found here (stages/network.sh keeps it)
+	_args=$(sysrc -n "create_args_$w" 2>/dev/null || true)
+	[ -z "$_args" ] || printf 'create_args_%s="%s"\n' "$w" "$_args" >> "$CARRY/rc.conf.net"
 	;;
 status)
-	w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | head -1)
+	w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | grep -vx "$WIFI_PROBE_IF" | head -1)
 	[ -n "$w" ] || { printf 'none\t\t\n'; exit 0; }
 	wpa_cli -i "$w" status 2>/dev/null | awk -F= '
 		$1 == "wpa_state" { st = $2 } $1 == "ssid" { ss = $2 } $1 == "ip_address" { ip = $2 }
