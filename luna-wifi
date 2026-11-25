@@ -8,6 +8,10 @@
 #   luna-wifi connect SSID     connect; the password (if any) is read from
 #                               standard input. Exit 0 once an address is set
 #   luna-wifi status           STATE<TAB>SSID<TAB>IP of the Wi-Fi interface
+#   luna-wifi country [CC]     the Wi-Fi country in use (its channels), or set
+#                               it: CC is a two-letter code (VN, DE, US...).
+#                               The live system finds it from the access
+#                               points around; this is for when none says.
 #
 # The connection is also written where install.sh takes the network settings
 # of the live system from (/tmp/bsdinstall_etc, as bsdinstall does), so the
@@ -105,6 +109,19 @@ connect)
 	# and the Wi-Fi country found here (stages/network.sh keeps it)
 	_args=$(sysrc -n "create_args_$w" 2>/dev/null || true)
 	[ -z "$_args" ] || printf 'create_args_%s="%s"\n' "$w" "$_args" >> "$CARRY/rc.conf.net"
+	;;
+country)
+	w=$(wlan_if) || die "no Wi-Fi card with a driver"
+	if [ -z "${2:-}" ]; then
+		ifconfig "$w" | sed -n 's/.* country \([A-Z][A-Z]\).*/\1/p'
+		exit 0
+	fi
+	args=$(wifi_country_args "$2") || die "$2 is not a country code FreeBSD knows (two capital letters, e.g. DE)"
+	# The country can only be set when the interface is made: make it again
+	# (netif stops wpa_supplicant and starts it on the new one).
+	sysrc "create_args_$w=$args" > /dev/null
+	service netif restart "$w" > /dev/null 2>&1 || die "could not restart $w with $args"
+	echo "$args"
 	;;
 status)
 	w=$(ifconfig -l | tr ' ' '\n' | grep '^wlan' | grep -vx "$WIFI_PROBE_IF" | head -1)

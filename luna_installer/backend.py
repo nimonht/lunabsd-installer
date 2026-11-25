@@ -11,7 +11,12 @@ import os
 import re
 import shlex
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# This program (lunabsd-installer: luna_installer/, qml/, luna-wifi), and the
+# LunaBSD tree it is part of (its installer/; install.sh, distro.conf, lib/,
+# branding/ there). LUNABSD_TREE=DIR names the tree, e.g. when running from a
+# checkout of lunabsd-installer of its own.
+INSTALLER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.environ.get("LUNABSD_TREE") or os.path.dirname(INSTALLER)
 
 
 # ------------------------------------------------------------- identity ---
@@ -80,7 +85,7 @@ def read_timezones(path="/usr/share/zoneinfo/zone1970.tab"):
 
 # Time zone to preselect for a language (the user can always change it).
 LANG_ZONES = {
-    "vi": "Europe/Berlin", "de": "Europe/Berlin", "fr": "Europe/Paris", "es": "Europe/Madrid",
+    "vi": "Asia/Ho_Chi_Minh", "de": "Europe/Berlin", "fr": "Europe/Paris", "es": "Europe/Madrid",
     "pt-br": "America/Sao_Paulo", "pt": "Europe/Lisbon", "it": "Europe/Rome", "nl": "Europe/Amsterdam",
     "pl": "Europe/Warsaw", "cs": "Europe/Prague", "sv": "Europe/Stockholm", "tr": "Europe/Istanbul",
     "ru": "Europe/Moscow", "uk": "Europe/Kyiv", "zh-cn": "Asia/Shanghai", "zh-tw": "Asia/Taipei",

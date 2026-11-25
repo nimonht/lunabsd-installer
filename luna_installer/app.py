@@ -26,7 +26,7 @@ from . import demo as demo_data
 
 REPO = backend.REPO
 INSTALL_SH = os.path.join(REPO, "install.sh")
-WIFI = shutil.which("luna-wifi") or os.path.join(REPO, "installer", "luna-wifi")
+WIFI = shutil.which("luna-wifi") or os.path.join(backend.INSTALLER, "luna-wifi")
 LIVE_STATE = "/var/run/luna-live"
 
 
@@ -517,7 +517,7 @@ def main(argv=None):
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("installer", installer)
     engine.quit.connect(app.quit)
-    engine.load(QUrl.fromLocalFile(os.path.join(REPO, "installer", "qml", "Main.qml")))
+    engine.load(QUrl.fromLocalFile(os.path.join(backend.INSTALLER, "qml", "Main.qml")))
     if not engine.rootObjects():
         print("luna-installer: the user interface could not be loaded", file=sys.stderr)
         return 1

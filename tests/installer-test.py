@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the graphical installer's logic (installer/luna_installer/
-backend.py): reading install.sh --probe, the checks it shares with
+"""Tests for the graphical installer's logic (luna_installer/backend.py): reading install.sh --probe, the checks it shares with
 install.sh, the answers file (sourced by a real sh here), and progress.
 
     python3 tests/installer-test.py
@@ -15,8 +14,22 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(HERE, "..", "installer"))
+INSTALLER = os.path.dirname(HERE)
+sys.path.insert(0, INSTALLER)
+
+
+def find_tree():
+    """The LunaBSD tree (install.sh, setup.sh, lib/): LUNABSD_TREE, the tree
+    this checkout is the installer/ of, or lunabsd-setup next to it."""
+    for d in (os.environ.get("LUNABSD_TREE"), os.path.dirname(INSTALLER),
+              os.path.join(os.path.dirname(INSTALLER), "lunabsd-setup")):
+        if d and os.path.isfile(os.path.join(d, "install.sh")):
+            return d
+    sys.exit("installer-test: no LunaBSD tree (set LUNABSD_TREE, or clone lunabsd-setup next to this repository)")
+
+
+REPO = find_tree()
+os.environ["LUNABSD_TREE"] = REPO
 
 from luna_installer import backend, demo  # noqa: E402
 
