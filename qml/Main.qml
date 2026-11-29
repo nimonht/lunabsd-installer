@@ -100,6 +100,12 @@ ApplicationWindow {
         if (!imTouched) inputMethods = installer.inputMethodsFor(code)
     }
     function setLayout(xkb, touched) {
+        // (seen once on a live USB stick: called without a layout; the trace
+        // in Plasma's log says from where)
+        if (typeof xkb !== "string" || xkb === "") {
+            console.trace()
+            return
+        }
         layout = xkb
         if (touched) layoutTouched = true
         installer.setKeyboard(xkb)

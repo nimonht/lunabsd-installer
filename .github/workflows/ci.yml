@@ -23,7 +23,10 @@ jobs:
         run: sh lunabsd-setup/tools/compose.sh tree
 
       - name: ShellCheck
-        run: shellcheck -s sh -S warning -e SC1090,SC1091,SC2034,SC2154,SC3043 lunabsd-installer/luna-wifi
+        run: shellcheck -s sh -S warning -e SC1090,SC1091,SC2034,SC2154,SC3043 lunabsd-installer/luna-wifi lunabsd-installer/tests/luna-wifi-test.sh
+
+      - name: Wi-Fi helper (luna-wifi connect, against a stand-in wpa_supplicant)
+        run: sh lunabsd-installer/tests/luna-wifi-test.sh
 
       - uses: actions/setup-python@v5
         with:

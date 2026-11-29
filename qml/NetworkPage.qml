@@ -115,7 +115,7 @@ LPage {
                         Layout.alignment: Qt.AlignBottom
                         text: "Connect"
                         kind: "primary"
-                        enabled: !installer.wifiBusy && (page.chosenSecurity === "open" || wifiPassword.text.length >= 8)
+                        enabled: !installer.wifiBusy
                         onClicked: installer.connectWifi(page.chosen, page.chosenSecurity === "open" ? "" : wifiPassword.text)
                     }
                 }

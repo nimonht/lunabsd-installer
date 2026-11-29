@@ -22,4 +22,5 @@ matter most here:
 
 ```sh
 python3 tests/installer-test.py   # needs ../lunabsd-setup (or LUNABSD_TREE)
+sh tests/luna-wifi-test.sh        # luna-wifi connect vs a stand-in wpa_supplicant (needs ../lunabsd-setup or FBS_LIB)
 ```

@@ -6,7 +6,8 @@
 #   luna-wifi scan             networks in range: SIGNAL<TAB>SECURITY<TAB>SSID
 #                               (SECURITY: open or wpa), strongest first
 #   luna-wifi connect SSID     connect; the password (if any) is read from
-#                               standard input. Exit 0 once an address is set
+#                               standard input, as typed: wpa_supplicant
+#                               judges it. Exit 0 once an address is set
 #   luna-wifi status           STATE<TAB>SSID<TAB>IP of the Wi-Fi interface
 #   luna-wifi country [CC]     the Wi-Fi country in use (its channels), or set
 #                               it: CC is a two-letter code (VN, DE, US...).
@@ -18,9 +19,9 @@
 # installed system is online on its first start too.
 set -u
 
-CONF=/etc/wpa_supplicant.conf
+CONF=${LUNA_WIFI_CONF:-/etc/wpa_supplicant.conf}
 TAB=$(printf '\t')
-CARRY=/tmp/bsdinstall_etc
+CARRY=${LUNA_WIFI_CARRY:-/tmp/bsdinstall_etc}
 # lib/ of the repository this runs from, else the installed copy
 _lib=$(cd "$(dirname "$0")/../lib" 2>/dev/null && pwd)
 [ -r "$_lib/wifi.sh" ] || _lib=/usr/local/share/freebsd-setup/lib
@@ -38,7 +39,7 @@ wlan_if() {
 		[ -n "$_dev" ] || return 1
 		[ -f "$CONF" ] || (umask 077; printf 'ctrl_interface=/var/run/wpa_supplicant\nctrl_interface_group=wheel\nupdate_config=1\n' > "$CONF")
 		# the country's channels (lib/wifi.sh), as luna_live does at start
-		_args=$(wifi_country_args "$(wifi_country_probe "$_dev")" || true)
+		_args=$(wifi_country_args "$(wifi_country_probe "$_dev" | awk 'NR == 1 { print $2 }')" || true)
 		sysrc "wlans_$_dev=wlan0" "ifconfig_wlan0=WPA DHCP" > /dev/null
 		[ -z "$_args" ] || sysrc "create_args_wlan0=$_args" > /dev/null
 		service netif start wlan0 > /dev/null 2>&1 || true
@@ -55,6 +56,39 @@ wlan_if() {
 }
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+
+# What happened, for the start report on the live USB stick (never a
+# password or a network name).
+log() { [ -d /var/run/luna-live ] && echo "== $(date): luna-wifi: $*" >> /var/run/luna-live/wifi.log; return 0; }
+
+# security_of IF SSID   wpa, wep or open, from the last scan; nothing for a
+# network not in it (hidden)
+security_of() {
+	wpa_cli -i "$1" scan_results 2>/dev/null | awk -F'\t' 'NR > 1 { print $4 "\t" $5 }' |
+	while IFS="$TAB" read -r flags essid; do
+		[ "$(wifi_ssid_unescape "$essid")" = "$2" ] || continue
+		case "$flags" in *WPA*|*RSN*|*SAE*) echo wpa ;; *WEP*) echo wep ;; *) echo open ;; esac
+		break
+	done
+}
+
+# key_value KEY LENGTH...   a key the way wpa_supplicant takes it: hex digits
+# of a key's own length as they are, anything else as a quoted passphrase
+# (any character; wpa_supplicant checks it)
+key_value() {
+	_k=$1; shift
+	case "$_k" in
+	*[!0-9A-Fa-f]*) ;;
+	*) for _l; do [ ${#_k} -eq "$_l" ] && { printf '%s' "$_k"; return; }; done ;;
+	esac
+	printf '"%s"' "$_k"
+}
+
+# forget network ID again (a failed attempt), the others back on
+forget() {
+	wpa_cli -i "$1" remove_network "$2" > /dev/null
+	wpa_cli -i "$1" enable_network all > /dev/null
+}
 
 case "${1:-}" in
 devices)
@@ -81,6 +115,10 @@ connect)
 	[ -n "$ssid" ] || die "usage: luna-wifi connect SSID < password"
 	w=$(wlan_if) || die "no Wi-Fi card with a driver"
 	IFS= read -r pass || true
+	sec=$(security_of "$w" "$ssid")
+	if [ -z "$pass" ]; then
+		case "$sec" in wpa|wep) die "a password is needed for $ssid: type it, then connect" ;; esac
+	fi
 	# Remove an earlier attempt for the same network (names as wpa_cli
 	# escapes them).
 	wpa_cli -i "$w" list_networks 2>/dev/null | awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' |
@@ -91,23 +129,37 @@ connect)
 	case "$id" in *[!0-9]*|"") die "wpa_supplicant is not answering" ;; esac
 	wpa_cli -i "$w" set_network "$id" ssid "$(hex "$ssid")" > /dev/null
 	wpa_cli -i "$w" set_network "$id" scan_ssid 1 > /dev/null
-	if [ -n "$pass" ]; then
-		# the passphrase as its hash: no quoting trouble with any character
-		psk=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" 2>/dev/null | awk -F= '$1 ~ /^[[:space:]]*psk$/ { print $2 }')
-		[ -n "$psk" ] || die "the password must be 8 to 63 characters"
-		wpa_cli -i "$w" set_network "$id" psk "$psk" > /dev/null
-	else
+	r=OK
+	if [ -z "$pass" ]; then
 		wpa_cli -i "$w" set_network "$id" key_mgmt NONE > /dev/null
+	elif [ "$sec" = wep ]; then
+		wpa_cli -i "$w" set_network "$id" key_mgmt NONE > /dev/null
+		r=$(wpa_cli -i "$w" set_network "$id" wep_key0 "$(key_value "$pass" 10 26)")
+	else
+		r=$(wpa_cli -i "$w" set_network "$id" psk "$(key_value "$pass" 64)")
+	fi
+	if [ "$r" != OK ]; then
+		forget "$w" "$id"
+		log "wpa_supplicant refused the password (${#pass} characters)"
+		die "Wi-Fi does not take this password: a WPA password has 8 to 63 characters"
 	fi
 	wpa_cli -i "$w" select_network "$id" > /dev/null
-	wpa_cli -i "$w" save_config > /dev/null
-	i=0
+	log "connecting (${sec:-not in the scan})"
+	i=0 st="" handshake=no
 	while [ $i -lt 30 ]; do
 		st=$(wpa_cli -i "$w" status 2>/dev/null | awk -F= '$1 == "wpa_state" { print $2 }')
 		[ "$st" = COMPLETED ] && break
+		[ "$st" = 4WAY_HANDSHAKE ] && handshake=yes
 		sleep 1; i=$((i + 1))
 	done
-	[ "$st" = COMPLETED ] || die "could not connect (wrong password, or the network is out of range)"
+	if [ "$st" != COMPLETED ]; then
+		forget "$w" "$id"
+		log "not connected after 30 s (state ${st:-none}, key exchange started: $handshake)"
+		[ "$handshake" = yes ] && die "the password was not accepted by $ssid: check it and try again"
+		die "could not connect to $ssid: check the password, or come closer to the access point"
+	fi
+	wpa_cli -i "$w" save_config > /dev/null
+	log "connected"
 	dhclient "$w" > /dev/null 2>&1 || true
 	# carry the connection over to the installed system
 	mkdir -p "$CARRY"
