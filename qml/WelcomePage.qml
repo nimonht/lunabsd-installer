@@ -107,7 +107,7 @@ LPage {
                         kind: "action"
                         title: "Try " + app.distroName
                         text: "Look around without changing anything. The installer stays on the desktop."
-                        onClicked: Qt.quit()
+                        onClicked: app.quitApp()
                     }
                     MenuRow {
                         kind: "action"

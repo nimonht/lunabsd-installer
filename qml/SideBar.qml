@@ -144,14 +144,12 @@ Item {
                 kind: "action"
                 compact: true
                 title: "Restart"
-                enabled: !installer.installing
                 onClicked: installer.reboot()
             }
             MenuRow {
                 kind: "action"
                 compact: true
                 title: "Power off"
-                enabled: !installer.installing
                 onClicked: installer.poweroff()
             }
         }

@@ -4,16 +4,18 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 LPage {
+    id: page
     title: app.installOk ? "Installed" : "Not finished"
+    // (what became of the disk: from the status of the run, worked out by Python)
     subtitle: app.installOk ? app.distroName + " is installed. Remove the USB stick, then restart the computer."
-                            : (app.installMode === "erase" ? "The installer stopped after the disk may already have been erased, as you chose. "
-                                                              : "Nothing is lost: the installer removed what it had started on the disk. ")
-                              + "The details below say why it stopped; check the internet connection and try again."
+                            : installer.resultCleanup
     code: app.installOk ? "COMPLETE" : "STOPPED"
     scroll: false
     ready: false
+    property bool fullLog: false
 
-    readonly property string mok: app.installOk ? installer.mokCode(app.resultText) : ""
+    // (worked out by Python when the installation ended: installer.resultMok, resultDetails)
+    readonly property string mok: app.installOk ? installer.resultMok : ""
 
     ColumnLayout {
         anchors.fill: parent
@@ -88,22 +90,82 @@ LPage {
             Layout.fillWidth: true
             Layout.fillHeight: true
             title: app.installOk ? "Where it starts from" : "What happened"
+            tag: app.installOk ? "" : (page.fullLog ? "THE LOG" : "THE END OF THE LOG")
             accent: app.installOk ? app.cInk : app.cSignal
-            ScrollView {
+            ColumnLayout {
                 anchors.fill: parent
-                clip: true
-                ScrollBar.vertical: LScrollBar {}
-                TextArea {
-                    readOnly: true
-                    wrapMode: TextEdit.Wrap
+                spacing: 10
+                Label {
+                    visible: !app.installOk
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
                     color: app.cInk
-                    font.family: app.installOk ? app.fSans : app.fMono
-                    font.pixelSize: app.installOk ? 15 : 13
-                    selectionColor: app.cInk
-                    selectedTextColor: app.cPaper
-                    background: null
-                    text: app.installOk ? (installer.withoutMok(app.resultText) || "Nothing else to do: restart, and log in with your account.")
-                                        : app.resultText + "\n\nFull log: " + installer.logPath()
+                    font.weight: Font.Medium
+                    lineHeight: 1.15
+                    text: installer.resultDetails || "The installation stopped without a message."
+                }
+                Label {
+                    visible: !app.installOk
+                    Layout.fillWidth: true
+                    color: app.cSoft
+                    font.pixelSize: 13
+                    elide: Text.ElideMiddle
+                    text: "The log is " + installer.logFile + "."
+                }
+                ScrollView {
+                    id: logView
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    ScrollBar.vertical: LScrollBar {}
+                    // (what went wrong is at the end of the log)
+                    function toEnd() {
+                        var f = contentItem
+                        f.contentY = Math.max(0, f.contentHeight - f.height)
+                    }
+                    Connections {
+                        target: logView.contentItem
+                        function onContentHeightChanged() { if (!app.installOk) logView.toEnd() }
+                        function onHeightChanged() { if (!app.installOk) logView.toEnd() }
+                    }
+                    TextArea {
+                        readOnly: true
+                        wrapMode: app.installOk ? TextEdit.Wrap : TextEdit.NoWrap
+                        color: app.cInk
+                        font.family: app.installOk ? app.fSans : app.fMono
+                        font.pixelSize: app.installOk ? 15 : 12
+                        selectionColor: app.cInk
+                        selectedTextColor: app.cPaper
+                        background: null
+                        text: app.installOk ? (installer.resultDetails || "Nothing else to do: restart, and log in with your account.")
+                                            : ((page.fullLog ? installer.resultLogFull : installer.resultLogTail) || "(The log is empty.)")
+                    }
+                }
+                RowLayout {
+                    visible: !app.installOk
+                    Layout.fillWidth: true
+                    spacing: 12
+                    LButton {
+                        implicitHeight: 34
+                        text: page.fullLog ? "Show only the end" : "Show more of the log"
+                        onClicked: page.fullLog = !page.fullLog
+                    }
+                    LButton {
+                        implicitHeight: 34
+                        text: "Copy log"
+                        onClicked: installer.copyLog()
+                    }
+                    LButton {
+                        implicitHeight: 34
+                        text: "Save log"
+                        onClicked: installer.saveLog()
+                    }
+                    LButton {
+                        implicitHeight: 34
+                        text: "Open terminal"
+                        onClicked: installer.openTerminal()
+                    }
+                    Item { Layout.fillWidth: true }
                 }
             }
         }
@@ -113,19 +175,26 @@ LPage {
             spacing: 18
             Item { Layout.fillWidth: true }
             LButton {
-                visible: !app.installOk
-                text: "Back to summary"
-                onClicked: app.page = app.summaryPage
-            }
-            LButton {
                 visible: installer.mode === "welcome" || installer.mode === "install"
                 text: "Keep trying " + app.distroName
-                onClicked: Qt.quit()
+                onClicked: app.quitApp()
             }
             LButton {
+                visible: !app.installOk
+                text: "Power off"
+                onClicked: installer.poweroff()
+            }
+            LButton {
+                visible: !app.installOk
                 kind: "primary"
-                text: app.installOk ? "Restart now" : "Power off"
-                onClicked: app.installOk ? installer.reboot() : installer.poweroff()
+                text: "Back to the disk"
+                onClicked: app.backToDisk()
+            }
+            LButton {
+                visible: app.installOk
+                kind: "primary"
+                text: "Restart now"
+                onClicked: installer.reboot()
             }
         }
     }

@@ -10,6 +10,7 @@ LPage {
     code: app.stepCode(5)
     scroll: false
     ready: app.timezone !== ""
+    hint: ready ? "" : "Choose your time zone"
 
     property string filter: ""
     readonly property var shown: {

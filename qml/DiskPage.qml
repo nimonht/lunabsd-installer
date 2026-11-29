@@ -14,16 +14,31 @@ LPage {
     readonly property var d: app.selectedDisk
     readonly property var other: d ? (app.probe.other || {})[d.name] : undefined
     readonly property var boot: d ? (app.probe.boot || {})[d.name] : undefined
+    // (isAscii: only a clear "no" blocks; the start of the installation checks again)
+    readonly property bool passAscii: app.ask("isAscii", pass1.text) !== false
     readonly property bool passOk: !app.encrypt || app.diskUsesLoginPassword
-                                    || (pass1.text !== "" && pass1.text === pass2.text && installer.isAscii(pass1.text))
-    ready: d !== null && app.installMode !== "" && passOk
-    hint: d === null ? "Choose a disk" : app.installMode === "" ? "Choose how to install" : ""
+                                    || (pass1.text !== "" && pass1.text === pass2.text && passAscii)
+    readonly property bool bigEnough: d !== null && d.gb >= (app.probe.min_gb || 30)
+    ready: d !== null && bigEnough && app.installMode !== "" && passOk && !installer.probing
+    hint: installer.probing ? "Looking at the disks again"
+          : d === null ? "Choose a disk"
+          : !bigEnough ? "This disk is too small: choose another one"
+          : app.installMode === "" ? "Choose how to install"
+          : pass1.text === "" && !passOk ? "Type a passphrase for the disk"
+          : !passAscii ? "Use letters, digits and simple symbols only in the passphrase"
+          : !passOk ? "Type the passphrase twice, the same"
+          : ""
 
     function gb(n) { return n + " GB" }
 
     onVisibleChanged: {
-        if (!visible) return
-        if (app.disk === "") app.disk = installer.defaultDisk()
+        if (!visible) {
+            installer.dismissCleanup()
+            // (the passphrase fields switch the keyboard to US while they have the focus)
+            if (app.layout !== "us") installer.setKeyboard(app.layout)
+            return
+        }
+        if (app.disk === "") app.disk = installer.defaultDiskName
         pickMode()
     }
     function pickMode() {
@@ -57,9 +72,77 @@ LPage {
                         onClicked: {
                             app.disk = modelData.name
                             app.installMode = ""
-                            app.eraseConfirmed = false
                             page.pickMode()
                         }
+                    }
+                }
+            }
+        }
+
+        // What an installation that did not finish left (install.sh --probe says;
+        // install.sh --cleanup removes, and checks it all again itself).
+        Panel {
+            visible: installer.staleDisks.length > 0 || installer.cleanupReport.length > 0 || installer.cleanupBusy
+            Layout.fillWidth: true
+            title: "Left over from an earlier installation"
+            accent: app.cOchre
+            ColumnLayout {
+                width: parent.width
+                spacing: 12
+                Label {
+                    visible: installer.staleDisks.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: app.cInk
+                    lineHeight: 1.15
+                    text: app.distroName + " was started on this computer before and never finished. What it left can be removed "
+                          + "first; nothing else on the disk is touched."
+                }
+                Repeater {
+                    model: installer.staleDisks
+                    delegate: ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            visible: (modelData.parts || []).length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: app.cInk
+                            text: (modelData.descr || modelData.disk) + " (" + modelData.disk + "): an unfinished installation of "
+                                  + modelData.gb + " GB (" + (modelData.parts || []).join(", ") + ")."
+                        }
+                        LButton {
+                            visible: (modelData.parts || []).length > 0
+                            text: "Remove the unfinished installation (" + modelData.gb + " GB)"
+                            enabled: !installer.cleanupBusy && !installer.probing
+                            onClicked: installer.cleanupDisk(modelData.disk)
+                        }
+                        Label {
+                            visible: (modelData.unknown || []).length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: app.cSoft
+                            text: (modelData.unknown || []).join(", ") + " on " + modelData.disk + " looks like part of an installation of "
+                                  + app.distroName + " that cannot be looked into (encrypted or damaged). It is left alone."
+                        }
+                    }
+                }
+                RowLayout {
+                    visible: installer.cleanupBusy
+                    spacing: 12
+                    Busy { running: installer.cleanupBusy }
+                    Label {
+                        text: "Removing it..."
+                        color: app.cSoft
+                    }
+                }
+                Repeater {
+                    model: installer.cleanupReport
+                    delegate: Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: modelData.text
+                        color: modelData.kind === "removed" ? app.cInk : app.cOchre
                     }
                 }
             }
@@ -148,7 +231,7 @@ LPage {
                     lineHeight: 1.2
                     text: bootPanel.otherDisk ? (page.other ? page.other.name + " starts from another disk and is not touched." : "")
                           : bootPanel.alongside ? app.distroName + " can be started from:\n▪  "
-                                                  + installer.bootPlaces(app.disk).join("\n▪  ") : ""
+                                                  + (installer.bootPlacesByDisk[app.disk] || []).join("\n▪  ") : ""
                 }
                 MenuRow {
                     compact: true
@@ -233,14 +316,16 @@ LPage {
                         id: pass1
                         label: "Disk passphrase"
                         secret: true
+                        text: installer.demo ? app.passphrase : ""
                         onEdited: app.passphrase = text
-                        error: app.encrypt && pass1.text !== "" && !installer.isAscii(pass1.text)
+                        error: app.encrypt && pass1.text !== "" && !page.passAscii
                                ? "Use letters, digits and simple symbols only (no accents)." : ""
                     }
                     LField {
                         id: pass2
                         label: "The same again"
                         secret: true
+                        text: installer.demo ? app.passphrase : ""
                         error: pass2.text !== "" && pass1.text !== pass2.text ? "The two passphrases are not the same." : ""
                     }
                 }
@@ -259,6 +344,11 @@ LPage {
         function onActiveFocusChanged() {
             if (app.layout !== "us") installer.setKeyboard(pass2.field.activeFocus ? "us" : app.layout)
         }
+    }
+    // after the disks were looked at again (a removal, or "Back to the disk")
+    Connections {
+        target: installer
+        function onProbeChanged() { if (page.visible && !installer.probing) Qt.callLater(page.pickMode) }
     }
     Connections {
         target: app

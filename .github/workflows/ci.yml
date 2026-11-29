@@ -7,14 +7,35 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The newest PyQt6, and the pair closest to FreeBSD's py312-qt6-pyqt
+        # (PyQt6 6.11.0 with Qt 6.11.x). The pip wheels are built with another
+        # compiler and do not show FreeBSD's bug with slot results: this is an
+        # early warning only; the live ISO's own test is the real one.
+        pyqt: [latest, pinned]
     steps:
       - uses: actions/checkout@v4
         with:
           path: lunabsd-installer
 
+      # lunabsd-setup on the branch of the same name when it has one (a change
+      # that crosses repositories is a branch in each), else main.
+      - name: Which lunabsd-setup
+        id: setup
+        run: |
+          branch=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}
+          if git ls-remote --exit-code --heads https://github.com/nimonht/lunabsd-setup "$branch" > /dev/null 2>&1; then
+            echo "ref=$branch" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=main" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
         with:
           repository: nimonht/lunabsd-setup
+          ref: ${{ steps.setup.outputs.ref }}
           path: lunabsd-setup
 
       # This checkout as the tree's installer/ (compose.sh takes checkouts
@@ -23,28 +44,42 @@ jobs:
         run: sh lunabsd-setup/tools/compose.sh tree
 
       - name: ShellCheck
+        if: matrix.pyqt == 'latest'
         run: shellcheck -s sh -S warning -e SC1090,SC1091,SC2034,SC2154,SC3043 lunabsd-installer/luna-wifi lunabsd-installer/tests/luna-wifi-test.sh
 
-      - name: Wi-Fi helper (luna-wifi connect, against a stand-in wpa_supplicant)
+      - name: Wi-Fi helper (luna-wifi connect, against a stand-in wpa_supplicant and network)
+        if: matrix.pyqt == 'latest'
         run: sh lunabsd-installer/tests/luna-wifi-test.sh
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Installer logic tests
-        run: LUNABSD_TREE=$PWD/tree python3 lunabsd-installer/tests/installer-test.py
-
-      - name: Every page loads (Qt, off screen; fails on any QML warning)
+      - name: Install PyQt6 (${{ matrix.pyqt }}) and the libraries Qt needs
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-dejavu-core fonts-ibm-plex
-          pip install --quiet PyQt6 pyflakes
-          python3 -m pyflakes lunabsd-installer/luna_installer lunabsd-installer/luna-installer lunabsd-installer/tests/installer-test.py
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software python3 tree/installer/luna-installer --screenshots screens
+          if [ "${{ matrix.pyqt }}" = pinned ]; then
+            pip install --quiet PyQt6==6.11.0 PyQt6-Qt6==6.11.2 pyflakes
+          else
+            pip install --quiet PyQt6 pyflakes
+          fi
+          python3 -c "from PyQt6.QtCore import PYQT_VERSION_STR, qVersion; print('PyQt6', PYQT_VERSION_STR, 'Qt', qVersion())"
+
+      - name: Pyflakes
+        run: python3 -m pyflakes lunabsd-installer/luna_installer lunabsd-installer/luna-installer lunabsd-installer/tests/installer-test.py lunabsd-installer/tests/behaviour-test.py
+
+      - name: Installer logic and Qt tests
+        run: LUNABSD_TREE=$PWD/tree python3 lunabsd-installer/tests/installer-test.py
+
+      - name: Behaviour test (the real window off screen, against a stand-in install.sh)
+        run: LUNABSD_TREE=$PWD/tree QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software python3 lunabsd-installer/tests/behaviour-test.py
+
+      - name: Every page and situation loads (Qt, off screen; fails on any QML warning)
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software python3 tree/installer/luna-installer --screenshots screens
 
       - name: Installer screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: installer-screens
+          name: installer-screens-${{ matrix.pyqt }}
           path: screens/

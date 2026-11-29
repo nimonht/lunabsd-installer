@@ -11,17 +11,29 @@ LPage {
     code: app.stepCode(6)
 
     property bool userTouched: false
-    readonly property string nameErr: app.fullname === "" ? "" : installer.checkFullname(app.fullname)
-    readonly property string userErr: app.username === "" ? "" : installer.checkUsername(app.username)
-    readonly property string hostErr: installer.checkHostname(app.hostname)
-    readonly property string passErr: pw2.text === "" ? "" : installer.checkPassword(app.password, pw2.text, "password")
-    readonly property string rootErr: app.sameRootPassword || rpw2.text === "" ? "" : installer.checkPassword(app.rootPassword, rpw2.text, "password")
-    readonly property bool diskPassBad: app.encrypt && app.diskUsesLoginPassword && app.password !== "" && !installer.isAscii(app.password)
-    readonly property int strength: installer.strength(app.password)
+    // (app.ask answers null when it cannot: no error shown, the check at the
+    // start of the installation still refuses what is wrong)
+    readonly property string nameErr: app.fullname === "" ? "" : (app.ask("checkFullname", app.fullname) || "")
+    readonly property string userErr: app.username === "" ? "" : (app.ask("checkUsername", app.username) || "")
+    readonly property string hostErr: app.ask("checkHostname", app.hostname) || ""
+    readonly property string passErr: pw2.text === "" ? "" : (app.ask("checkPassword", app.password, pw2.text, "password") || "")
+    readonly property string rootErr: app.sameRootPassword || rpw2.text === "" ? "" : (app.ask("checkPassword", app.rootPassword, rpw2.text, "password") || "")
+    readonly property bool diskPassBad: app.encrypt && app.diskUsesLoginPassword && app.password !== ""
+                                        && app.ask("isAscii", app.password) === false
+    readonly property int strength: app.ask("strength", app.password) || 0
+    readonly property bool rootOk: app.sameRootPassword || (app.rootPassword !== "" && rpw2.text === app.rootPassword)
     ready: app.fullname !== "" && app.username !== "" && nameErr === "" && userErr === "" && hostErr === ""
-           && app.password !== "" && pw2.text === app.password && !diskPassBad
-           && (app.sameRootPassword || (app.rootPassword !== "" && rpw2.text === app.rootPassword))
-    hint: app.fullname === "" ? "Type your name" : app.password === "" ? "Choose a password" : ""
+           && app.password !== "" && pw2.text === app.password && !diskPassBad && rootOk
+    hint: app.fullname === "" ? "Type your name"
+          : nameErr !== "" ? "Check your name"
+          : app.username === "" ? "Choose a login name"
+          : userErr !== "" ? "Check the login name"
+          : hostErr !== "" ? "Check the computer name"
+          : app.password === "" ? "Choose a password"
+          : pw2.text !== app.password ? "Type the password again, the same"
+          : diskPassBad ? "Use letters and digits only, or give the disk its own passphrase on the Disk page"
+          : !rootOk ? "Type the administrator password twice, the same"
+          : ""
 
     ColumnLayout {
         width: parent.width
@@ -39,7 +51,7 @@ LPage {
                     error: page.nameErr
                     onEdited: {
                         app.fullname = text
-                        if (!page.userTouched) app.username = installer.suggestUsername(text)
+                        if (!page.userTouched) app.username = app.ask("suggestUsername", text) || ""
                     }
                 }
                 RowLayout {

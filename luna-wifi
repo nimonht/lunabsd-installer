@@ -7,7 +7,9 @@
 #                               (SECURITY: open or wpa), strongest first
 #   luna-wifi connect SSID     connect; the password (if any) is read from
 #                               standard input, as typed: wpa_supplicant
-#                               judges it. Exit 0 once an address is set
+#                               judges it. Exit 0 once the Wi-Fi has an
+#                               address, a default route and a name server
+#                               (up to 45 s after the connection)
 #   luna-wifi status           STATE<TAB>SSID<TAB>IP of the Wi-Fi interface
 #   luna-wifi country [CC]     the Wi-Fi country in use (its channels), or set
 #                               it: CC is a two-letter code (VN, DE, US...).
@@ -20,6 +22,7 @@
 set -u
 
 CONF=${LUNA_WIFI_CONF:-/etc/wpa_supplicant.conf}
+RESOLV=${LUNA_WIFI_RESOLV:-/etc/resolv.conf}
 TAB=$(printf '\t')
 CARRY=${LUNA_WIFI_CARRY:-/tmp/bsdinstall_etc}
 # lib/ of the repository this runs from, else the installed copy
@@ -82,6 +85,19 @@ key_value() {
 	*) for _l; do [ ${#_k} -eq "$_l" ] && { printf '%s' "$_k"; return; }; done ;;
 	esac
 	printf '"%s"' "$_k"
+}
+
+# wifi_address IF   the IPv4 address of IF, unless it is a link-local one
+# (169.254.x.x: no DHCP answer), or nothing
+wifi_address() {
+	ifconfig "$1" inet 2>/dev/null | awk '$1 == "inet" && $2 !~ /^169\.254\./ && $2 != "0.0.0.0" { print $2; exit }'
+}
+
+# wifi_online IF   an address on IF, a default route and a name server
+wifi_online() {
+	[ -n "$(wifi_address "$1")" ] || return 1
+	route -n get -inet default > /dev/null 2>&1 || return 1
+	grep -q '^nameserver' "$RESOLV" 2> /dev/null
 }
 
 # forget network ID again (a failed attempt), the others back on
@@ -160,8 +176,8 @@ connect)
 	fi
 	wpa_cli -i "$w" save_config > /dev/null
 	log "connected"
-	dhclient "$w" > /dev/null 2>&1 || true
-	# carry the connection over to the installed system
+	# carry the connection over to the installed system (before waiting for the
+	# address: the router may only answer later, and it is saved all the same)
 	mkdir -p "$CARRY"
 	install -m 600 "$CONF" "$CARRY/wpa_supplicant.conf"
 	_dev=$(sysctl -n "net.wlan.${w#wlan}.%parent" 2>/dev/null)
@@ -169,6 +185,20 @@ connect)
 	# and the Wi-Fi country found here (stages/network.sh keeps it)
 	_args=$(sysrc -n "create_args_$w" 2>/dev/null || true)
 	[ -z "$_args" ] || printf 'create_args_%s="%s"\n' "$w" "$_args" >> "$CARRY/rc.conf.net"
+	# The address comes from DHCP. devd usually starts dhclient when the link
+	# comes up: start one only if none runs for this interface (in the
+	# background: it would wait for the lease), and nudge it if it was slow.
+	pgrep -qf "dhclient: $w" || dhclient -b "$w" > /dev/null 2>&1 || true
+	i=0
+	while [ $i -lt 45 ] && ! wifi_online "$w"; do
+		[ $i -eq 10 ] && [ -z "$(wifi_address "$w")" ] && service dhclient restart "$w" > /dev/null 2>&1
+		sleep 1; i=$((i + 1))
+	done
+	if ! wifi_online "$w"; then
+		log "no address after 45 s"
+		die "Connected to $ssid, but the router gave no address (DHCP). Try again, or check the router."
+	fi
+	log "online"
 	;;
 country)
 	w=$(wlan_if) || die "no Wi-Fi card with a driver"
@@ -194,6 +224,6 @@ status)
 	done
 	;;
 *)
-	sed -n '3,15s/^# \{0,1\}//p' "$0"
+	sed -n '3,17s/^# \{0,1\}//p' "$0"
 	exit 2 ;;
 esac

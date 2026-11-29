@@ -10,6 +10,7 @@ LPage {
     code: app.stepCode(1)
     scroll: false
     ready: app.language !== "" && app.layout !== ""
+    hint: app.language === "" ? "Choose a language" : app.layout === "" ? "Choose a keyboard layout" : ""
 
     ColumnLayout {
         anchors.fill: parent
@@ -65,6 +66,16 @@ LPage {
                     }
                 }
             }
+        }
+
+        Label {
+            visible: installer.nonLatinLayouts.indexOf(app.layout) >= 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: app.cOchre
+            font.pixelSize: 14
+            text: "US English comes with this layout, so that your login name and passwords can be typed with "
+                  + "Latin letters. Press Alt+Shift to switch between the two."
         }
 
         LField {

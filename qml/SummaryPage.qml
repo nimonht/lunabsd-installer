@@ -7,10 +7,14 @@ LPage {
     title: "Summary"
     subtitle: "Check your choices. Installing takes 30 to 90 minutes, mostly downloading; you can keep using this computer meanwhile."
     code: app.stepCode(8)
-    ready: app.installMode !== "erase" || app.eraseConfirmed
-    hint: ready ? "" : "Tick the box to confirm erasing the disk"
-
     readonly property var d: app.selectedDisk
+    readonly property bool modeOk: app.installMode === "erase" || app.installMode === "alongside"
+    ready: d !== null && modeOk && (app.installMode !== "erase" || app.eraseConfirmed) && installer.installState === "idle"
+    hint: d === null ? "Go back and choose a disk"
+          : !modeOk ? "Go back and choose how to install"
+          : app.installMode === "erase" && !app.eraseConfirmed ? "Tick the box to confirm erasing the disk"
+          : installer.installState !== "idle" ? "The installation has already started"
+          : ""
     readonly property var rows: {
         if (!d) return []
         var desk = { kde: "KDE Plasma", hyprland: "Hyprland with Caelestia", both: "KDE Plasma and Hyprland", none: "None (text console)" }[app.desktop]
@@ -25,7 +29,7 @@ LPage {
         installer.languages.forEach(function (l) { if (l.code === app.language) langLabel = l.label })
         installer.layouts.forEach(function (l) { if (l.xkb === app.layout) lay = l.label })
         var hyp = app.desktop === "hyprland" || app.desktop === "both"
-        var sb = installer.secureBoot()
+        var sb = installer.secureBootInfo || ({})
         var r = [
             ["Disk", d.descr + " (" + d.name + ", " + d.gb + " GB)"],
             ["What happens", app.installMode === "erase" ? "The whole disk is erased"
@@ -39,7 +43,7 @@ LPage {
             ["Updates", app.pkgBranch === "latest" || hyp ? "Newest packages (latest)" : "Quarterly packages"],
             ["Extras", extras.length ? extras.join(", ") : "none"]
         ]
-        if (sb.short !== "") r.push(["Secure Boot", sb.short])
+        if (sb.short) r.push(["Secure Boot", sb.short])
         return r
     }
 

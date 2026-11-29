@@ -9,8 +9,12 @@ LPage {
               ? ((app.hw.HW_VENDOR || "") + " " + (app.hw.HW_MODEL || "")).trim() + ". What was found, and what works with " + app.distroName + "."
               : "What was found, and what works with " + app.distroName + "."
     code: app.stepCode(3)
-    ready: !installer.probing && (app.probe.disks || []).length > 0
-    hint: installer.probing ? "Looking at this computer" : ""
+    readonly property bool noDisk: !installer.probing && installer.probeError === "" && (app.probe.disks || []).length === 0
+    ready: !installer.probing && installer.probeError === "" && (app.probe.disks || []).length > 0
+    hint: installer.probing ? "Looking at this computer"
+          : installer.probeError !== "" ? "The check did not finish: press Try again"
+          : noDisk ? "No disk was found"
+          : ""
 
     ColumnLayout {
         width: parent.width
@@ -44,6 +48,30 @@ LPage {
                     text: installer.probeError
                     color: app.cInk
                     wrapMode: Text.Wrap
+                }
+                LButton {
+                    text: "Try again"
+                    onClicked: installer.startProbe()
+                }
+            }
+        }
+
+        Panel {
+            visible: noDisk
+            Layout.fillWidth: true
+            title: "No disk was found"
+            accent: app.cSignal
+            RowLayout {
+                width: parent.width
+                spacing: 16
+                Label {
+                    Layout.fillWidth: true
+                    text: "There is no disk to install " + app.distroName + " on. If this computer has one, the firmware may "
+                          + "be hiding it: look in its settings for the disk mode (RAID, Intel RST or VMD) and choose "
+                          + "AHCI instead. A USB drive or a disk that was just plugged in is found by trying again."
+                    color: app.cInk
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.15
                 }
                 LButton {
                     text: "Try again"
@@ -109,20 +137,21 @@ LPage {
         }
 
         Panel {
-            readonly property var sb: app.probe ? installer.secureBoot() : null
-            visible: !installer.probing && sb !== null && sb.status !== ""
+            id: sbPanel
+            readonly property var sb: installer.secureBootInfo
+            visible: !installer.probing && sb && sb.status ? true : false
             Layout.fillWidth: true
             title: "Secure Boot"
             RowLayout {
                 width: parent.width
                 spacing: 16
                 StatusTag {
-                    status: parent.parent.sb ? parent.parent.sb.status : ""
+                    status: sbPanel.sb ? sbPanel.sb.status : ""
                     Layout.alignment: Qt.AlignTop
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: parent.parent.sb ? parent.parent.sb.text : ""
+                    text: sbPanel.sb ? sbPanel.sb.text : ""
                     color: app.cInk
                     wrapMode: Text.Wrap
                     lineHeight: 1.15

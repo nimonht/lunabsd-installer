@@ -14,12 +14,30 @@ LPage {
 
     property string chosen: ""
     property string chosenSecurity: ""
+    // "Other network...": one that is hidden (it does not show in the list)
+    property bool other: false
 
     onVisibleChanged: {
         if (!visible) return
         if (installer.online !== 1) installer.checkNetwork()
-        if (installer.online !== 1 && installer.hasWifiCard && installer.wifiNetworks.length === 0)
+        scanIfNeeded()
+    }
+    function scanIfNeeded() {
+        if (visible && installer.online !== 1 && installer.hasWifiCard && !installer.wifiBusy
+                && installer.wifiNetworks.length === 0)
             installer.scanWifi()
+    }
+    // The computer is looked at while this page is open; the Wi-Fi card may only be known now.
+    Connections {
+        target: installer
+        function onProbeChanged() { page.scanIfNeeded() }
+    }
+    // Not connected yet: look again every few seconds (a cable, or a phone's USB tethering, plugged in later)
+    Timer {
+        interval: 5000
+        repeat: true
+        running: page.visible && installer.online !== 1 && !installer.checkingNetwork && !installer.wifiBusy
+        onTriggered: installer.checkNetwork()
     }
     function strength(dbm) {
         return dbm > -50 ? "Strong signal" : dbm > -60 ? "Good signal" : dbm > -70 ? "Fair signal" : "Weak signal"
@@ -78,10 +96,55 @@ LPage {
                         color: app.cSoft
                     }
                     LButton {
+                        text: "Other network..."
+                        enabled: !installer.wifiBusy
+                        onClicked: {
+                            page.other = true
+                            page.chosen = ""
+                            otherName.field.forceActiveFocus()
+                        }
+                    }
+                    LButton {
                         text: "Search again"
                         enabled: !installer.wifiBusy
                         onClicked: installer.scanWifi()
                     }
+                }
+                // a network that is hidden (it is not in the list): its name and password
+                RowLayout {
+                    visible: page.other
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 6
+                    spacing: 16
+                    LField {
+                        id: otherName
+                        label: "Network name"
+                        onAccepted: otherPassword.field.forceActiveFocus()
+                    }
+                    LField {
+                        id: otherPassword
+                        label: "Password (empty for an open network)"
+                        secret: true
+                        onAccepted: otherConnect.clicked()
+                    }
+                    LButton {
+                        id: otherConnect
+                        Layout.alignment: Qt.AlignBottom
+                        text: "Connect"
+                        kind: "primary"
+                        enabled: !installer.wifiBusy && otherName.text !== ""
+                        onClicked: installer.connectWifi(otherName.text, otherPassword.text)
+                    }
+                }
+                // what Wi-Fi is doing, or why it did not work (above the list: it must be seen)
+                Label {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 6
+                    text: installer.wifiError !== "" ? installer.wifiError : installer.wifiState
+                    color: installer.wifiError !== "" ? app.cSignal : app.cInk
+                    font.weight: Font.Medium
+                    wrapMode: Text.Wrap
                 }
                 Repeater {
                     model: installer.wifiNetworks
@@ -91,6 +154,7 @@ LPage {
                         tag: modelData.security === "open" ? "OPEN" : "SECURED"
                         checked: page.chosen === modelData.ssid
                         onClicked: {
+                            page.other = false
                             page.chosen = modelData.ssid
                             page.chosenSecurity = modelData.security
                             wifiPassword.text = ""
@@ -150,14 +214,6 @@ LPage {
                         enabled: !installer.wifiBusy && /^[A-Za-z]{2}$/.test(countryField.text)
                         onClicked: installer.setWifiCountry(countryField.text)
                     }
-                }
-                Label {
-                    visible: text !== ""
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    text: installer.wifiError !== "" ? installer.wifiError : installer.wifiState
-                    color: installer.wifiError !== "" ? app.cSignal : app.cSoft
-                    wrapMode: Text.Wrap
                 }
             }
         }

@@ -5,12 +5,21 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 LPage {
-    title: "Installing"
-    subtitle: "Keep the computer on and connected to the internet."
-    code: "IN PROGRESS"
+    id: page
+    readonly property bool stopping: installer.installState === "stopping"
+    title: stopping ? "Stopping" : "Installing"
+    subtitle: !stopping ? "Keep the computer on and connected to the internet."
+            : installer.runMode === "alongside" ? "Stopping: removing the partitions it made..."
+            : installer.runMode === "erase" ? "Stopping: the disk stays erased..."
+            : "Stopping..."
+    code: stopping ? "STOPPING" : "IN PROGRESS"
     scroll: false
     ready: false
 
+    // for the tests: the log view, and whether it follows new lines
+    property alias logFlick: logView.contentItem
+    readonly property bool logAtEnd: logView.atEnd
+    property bool fullLog: false
     property int slide: 0
     readonly property var slides: [
         ["Undo for updates", "Every update can be undone: pick the previous boot environment in the boot menu and you are back where you were."],
@@ -34,7 +43,7 @@ LPage {
         Panel {
             Layout.fillWidth: true
             title: "Progress"
-            tag: installer.installing ? "RUNNING" : ""
+            tag: page.stopping ? "STOPPING" : installer.installing ? "RUNNING" : ""
             ColumnLayout {
                 width: parent.width
                 spacing: 14
@@ -74,6 +83,36 @@ LPage {
                     Layout.fillWidth: true
                     value: installer.fraction
                     active: installer.installing
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 20
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        Label {
+                            Layout.fillWidth: true
+                            text: "If this window is closed or lost, the installation goes on: open the installer again to see it. "
+                                  + "To stop it, choose Stop installation."
+                            color: app.cSoft
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            visible: installer.quietMinutes >= 2 && !page.stopping
+                            Layout.fillWidth: true
+                            text: "No new output for " + installer.quietMinutes + " min. Some steps are quiet for a long time; "
+                                  + "this is only worth a look when it lasts more than 15 minutes."
+                            color: installer.quietMinutes >= 15 ? app.cSignal : app.cSoft
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    LButton {
+                        text: "Stop installation"
+                        enabled: installer.installState === "running"
+                        onClicked: app.askStop()
+                    }
                 }
             }
         }
@@ -137,24 +176,60 @@ LPage {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 5
                 title: "Log"
-                tag: "INSTALL.SH"
+                tag: page.fullLog ? "EVERYTHING" : "THE END"
                 padding: 10
-                ScrollView {
-                    id: logView
+                ColumnLayout {
                     anchors.fill: parent
-                    clip: true
-                    ScrollBar.vertical: LScrollBar {}
-                    TextArea {
-                        readOnly: true
-                        text: installer.logText
-                        font.family: app.fMono
-                        font.pixelSize: 12
-                        color: app.cInk
-                        wrapMode: TextEdit.NoWrap
-                        selectionColor: app.cInk
-                        selectedTextColor: app.cPaper
-                        background: null
-                        onTextChanged: cursorPosition = length
+                    spacing: 8
+                    ScrollView {
+                        id: logView
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        ScrollBar.vertical: LScrollBar {}
+                        // New lines move the view only when its end was in view (a
+                        // person who scrolled up to read stays where they are).
+                        property real lastContent: 0
+                        property real lastView: 0
+                        readonly property bool atEnd: contentItem.contentY >= contentItem.contentHeight - contentItem.height - 8
+                        function toEnd() {
+                            var f = contentItem
+                            f.contentY = Math.max(0, f.contentHeight - f.height)
+                        }
+                        function follow() {
+                            var f = contentItem
+                            if (f.contentY >= lastContent - lastView - 8) toEnd()
+                            lastContent = f.contentHeight
+                            lastView = f.height
+                        }
+                        Connections {
+                            target: logView.contentItem
+                            function onContentHeightChanged() { logView.follow() }
+                            function onHeightChanged() { logView.follow() }
+                        }
+                        // (a TextEdit, not a TextArea: a TextArea moves the view to its cursor
+                        // whenever the text is replaced, which would undo the above)
+                        TextEdit {
+                            readOnly: true
+                            selectByMouse: true
+                            leftPadding: 10
+                            topPadding: 4
+                            text: page.fullLog ? installer.fullLogText : installer.logText
+                            font.family: app.fMono
+                            font.pixelSize: 12
+                            color: app.cInk
+                            wrapMode: TextEdit.NoWrap
+                            selectionColor: app.cInk
+                            selectedTextColor: app.cPaper
+                        }
+                    }
+                    LButton {
+                        implicitHeight: 34
+                        text: page.fullLog ? "Show only the end" : "Show everything so far"
+                        onClicked: {
+                            page.fullLog = !page.fullLog
+                            Qt.callLater(logView.toEnd)
+                        }
                     }
                 }
             }
