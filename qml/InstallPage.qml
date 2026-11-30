@@ -7,12 +7,16 @@ import QtQuick.Layouts
 LPage {
     id: page
     readonly property bool stopping: installer.installState === "stopping"
-    title: stopping ? "Stopping" : "Installing"
+    // (install.sh cleans up after a problem too: then nobody asked to stop)
+    readonly property bool failing: stopping && installer.runCleaning === "failure"
+    title: failing ? "Cleaning up" : stopping ? "Stopping" : "Installing"
     subtitle: !stopping ? "Keep the computer on and connected to the internet."
+            : failing ? (installer.runMode === "alongside" ? "A problem ended the installation: removing the partitions it made..."
+                         : "A problem ended the installation: cleaning up...")
             : installer.runMode === "alongside" ? "Stopping: removing the partitions it made..."
             : installer.runMode === "erase" ? "Stopping: the disk stays erased..."
             : "Stopping..."
-    code: stopping ? "STOPPING" : "IN PROGRESS"
+    code: failing ? "CLEANING UP" : stopping ? "STOPPING" : "IN PROGRESS"
     scroll: false
     ready: false
 

@@ -20,7 +20,10 @@ LPage {
                                     || (pass1.text !== "" && pass1.text === pass2.text && passAscii)
     readonly property bool bigEnough: d !== null && d.gb >= (app.probe.min_gb || 30)
     ready: d !== null && bigEnough && app.installMode !== "" && passOk && !installer.probing
+           && installer.probeError === "" && !installer.cleanupBusy
     hint: installer.probing ? "Looking at the disks again"
+          : installer.probeError !== "" ? "The check of the disks did not finish: press Try again"
+          : installer.cleanupBusy ? "Removing the unfinished installation"
           : d === null ? "Choose a disk"
           : !bigEnough ? "This disk is too small: choose another one"
           : app.installMode === "" ? "Choose how to install"
@@ -51,6 +54,29 @@ LPage {
     ColumnLayout {
         width: parent.width
         spacing: 24
+
+        // The last look at the disks failed (no disk is offered then: what it
+        // printed before failing cannot be trusted)
+        Panel {
+            visible: !installer.probing && installer.probeError !== ""
+            Layout.fillWidth: true
+            title: "Could not check the disks"
+            accent: app.cSignal
+            RowLayout {
+                width: parent.width
+                spacing: 16
+                Label {
+                    Layout.fillWidth: true
+                    text: installer.probeError
+                    color: app.cInk
+                    wrapMode: Text.Wrap
+                }
+                LButton {
+                    text: "Try again"
+                    onClicked: installer.startProbe()
+                }
+            }
+        }
 
         Panel {
             Layout.fillWidth: true
@@ -90,13 +116,15 @@ LPage {
                 width: parent.width
                 spacing: 12
                 Label {
-                    visible: installer.staleDisks.length > 0
+                    // (only when something can be removed: partitions that cannot be
+                    // checked may be a finished system)
+                    visible: installer.staleDisks.some(function(e) { return (e.parts || []).length > 0 })
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: app.cInk
                     lineHeight: 1.15
-                    text: app.distroName + " was started on this computer before and never finished. What it left can be removed "
-                          + "first; nothing else on the disk is touched."
+                    text: "An installation of " + app.distroName + " was started on this computer before and never finished. "
+                          + "What it left can be removed first; nothing else on the disk is touched."
                 }
                 Repeater {
                     model: installer.staleDisks
@@ -122,8 +150,10 @@ LPage {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             color: app.cSoft
-                            text: (modelData.unknown || []).join(", ") + " on " + modelData.disk + " looks like part of an installation of "
-                                  + app.distroName + " that cannot be looked into (encrypted or damaged). It is left alone."
+                            text: (modelData.unknown || []).join(", ") + " on " + modelData.disk + " looks like part of an earlier installation of "
+                                  + app.distroName + " that the installer cannot check (encrypted, damaged, made by an older installer, "
+                                  + "or a finished system). It is left alone; if you do not need it, the guide's Troubleshooting page "
+                                  + "says how to remove it by hand."
                         }
                     }
                 }

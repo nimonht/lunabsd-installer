@@ -162,6 +162,8 @@ class Installer(QObject):
         self._defaultDisk = ""
         self._bootPlaces = {}
         self._probing = False
+        self._probed = False       # a probe has answered (the disks are known)
+        self._probeQueued = False  # a probe asked for while one ran: one more after it
         self._probeError = ""
         self._online = -1          # -1 unknown, 0 offline, 1 online
         self._checking = False
@@ -198,7 +200,9 @@ class Installer(QObject):
         self._stopRequested = self._stopWanted = False
         self._stopFailed = False   # --stop gave up: the page offers Stop again
         self._startedAt = 0.0      # (wall clock) when this window started the run; 0: not started here
-        self._runMode = self._runDisk = ""
+        self._runMode = self._runDisk = self._runCleaning = ""
+        self._refusedWhy = ""      # this window's start was refused (another run held the lock)
+        self._notLive = ""         # a run the lock was held for that was not found running
         self._lastOutput = time.monotonic()
         self._quiet = 0
         self._resultCleanup = self._resultLogTail = self._resultLogFull = ""
@@ -340,6 +344,12 @@ class Installer(QObject):
     def probing(self):
         return self._probing
 
+    @pyqtProperty(bool, notify=probeChanged)
+    def probed(self):
+        """A probe has answered: until then, nothing is known about the disks
+        (not "no disk")."""
+        return self._probed
+
     @pyqtProperty(str, notify=probeChanged)
     def probeError(self):
         return self._probeError
@@ -368,7 +378,11 @@ class Installer(QObject):
     @pyqtSlot()
     @guarded
     def startProbe(self):
-        if self._probing or self.installing:
+        if self.installing:
+            return
+        if self._probing:
+            # (one more when it ends: what is asked for now may change what it finds)
+            self._probeQueued = True
             return
         self._probing, self._probeError = True, ""
         self._probeMark = self._netSeq
@@ -380,14 +394,20 @@ class Installer(QObject):
 
     def _probeDone(self, code, out):
         self._probing = False
+        if self._probeQueued:
+            self._probeQueued = False
+            self.startProbe()
+            return
         p = backend.parse_probe(out)
         if p["busy"]:
             self._probeBusy(p["busy"])
             return
         self._probeRetries = 0
         if code != 0:
-            # whatever it printed before stopping cannot be trusted
+            # whatever it printed before stopping cannot be trusted: no disk is offered
             self._probeError = backend.probe_error(code, out)
+            p.update(disks=[], boot={}, other={}, stale=[])
+        self._probed = True
         name = self._distro["DISTRO_NAME"]
         self._secureBoot = backend.secureboot_summary(p["secureboot"], name)
         self._defaultDisk = backend.default_disk(p["disks"], p["min_gb"])
@@ -408,8 +428,9 @@ class Installer(QObject):
         if self.installing:
             self.probeChanged.emit()
             return
-        if busy["run"] and busy["run"] == self._lastRunId:
-            # the run that has just ended still holds its lock for a moment
+        if not busy["run"] or busy["run"] in (self._lastRunId, self._notLive):
+            # the run that has just ended still holds its lock for a moment; or the
+            # lock is not an installation's (a clean-up), or not one found running
             if self._probeRetries < PROBE_RETRIES:
                 self._probeRetries += 1
                 self._probing = True
@@ -722,6 +743,12 @@ class Installer(QObject):
         return self._runDisk
 
     @pyqtProperty(str, notify=runChanged)
+    def runCleaning(self):
+        """While the run removes what it made: "stop" (it was stopped) or
+        "failure" (a problem ended it); else ""."""
+        return self._runCleaning
+
+    @pyqtProperty(str, notify=runChanged)
     def stopWording(self):
         """What stopping does, for this way of installing."""
         return backend.stop_wording(self._runMode)
@@ -769,8 +796,10 @@ class Installer(QObject):
             self._quiet = minutes
             self.quietChanged.emit()
 
-    def _setRun(self, mode=None, disk=None):
+    def _setRun(self, mode=None, disk=None, cleaning=None):
         changed = False
+        if cleaning is not None and cleaning != self._runCleaning:
+            self._runCleaning, changed = cleaning, True
         if mode is not None and mode != self._runMode:
             self._runMode, changed = mode, True
         if disk is not None and disk != self._runDisk:
@@ -871,6 +900,8 @@ class Installer(QObject):
         self._endTicks = self._deadTicks = self._noStatus = 0
         self._stopRequested = self._stopWanted = self._stopFailed = False
         self._startedAt = 0.0
+        self._refusedWhy = ""
+        self._setRun(mode="", disk="", cleaning="")
         self._lastOutput = time.monotonic()
         self._setQuiet(0)
         self.progressChanged.emit()
@@ -885,6 +916,9 @@ class Installer(QObject):
         if self._state != "idle":
             self._reject("The installation is already running." if self.installing
                          else "The installation has ended: go back to the summary first.")
+            return
+        if self._cleanupBusy:
+            self._reject("Wait until the unfinished installation has been removed, then start again.")
             return
         self._setInstallError("")
         if hasattr(answers, "toVariant"):
@@ -910,8 +944,7 @@ class Installer(QObject):
                              "Is the disk or memory of the live system full?" % (e.strerror or "error"))
                 return
         self._resetRun()
-        self._runDisk = answers.get("disk") or ""
-        self._setRun(mode=answers.get("mode") or "")
+        self._setRun(mode=answers.get("mode") or "", disk=answers.get("disk") or "")
         self._nonce = nonce
         self._startedAt = time.time()
         self._waitSince = time.monotonic()
@@ -982,7 +1015,8 @@ class Installer(QObject):
                 self._stopWanted = self._stopRequested = False
                 if self._state == "stopping":
                     self._setState("running")
-                self.notice.emit("%s.\n\nThis window now follows that installation." % sentence(why).rstrip("."))
+                self._refusedWhy = sentence(why).rstrip(".")
+                self.notice.emit("%s.\n\nThis window now follows that installation." % self._refusedWhy)
                 return
         elif (st.get("state") in ("running", "stopping") and st.get("run") != self._lastRunId
               and backend.status_pid(st) > 0 and src.alive(backend.status_pid(st))):
@@ -991,10 +1025,16 @@ class Installer(QObject):
         if now - self._waitSince > backend.START_WAIT_S:
             if self._seeking:
                 # nothing running to follow after all: back to what the window was doing
+                # (and the lock's run is not looked for again: a clean-up holds it)
                 self._seeking = False
+                self._notLive = st.get("run", "")
                 self._pollTimer.stop()
                 self._source = None
                 self.startProbe()
+            elif self._refusedWhy:
+                # refused, and the run that held the lock is not one to follow (a clean-up)
+                why = self._refusedWhy
+                self._startFailed("The installation did not start: %s." % (why[:1].lower() + why[1:]))
             else:
                 self._startFailed(backend.end_cause("notstarted", None, []))
 
@@ -1011,7 +1051,7 @@ class Installer(QObject):
         lines = src.new_lines()
         if lines:
             self._feedLines(lines)
-        self._setRun(mode=st.get("mode") or None, disk=st.get("disk") or None)
+        self._setRun(mode=st.get("mode") or None, disk=st.get("disk") or None, cleaning=st.get("cleaning", ""))
         state = st.get("state", "")
         pid = backend.status_pid(st)
         if self._tmp and not os.path.exists(os.path.join(self._tmp, "answers.conf")):
@@ -1134,14 +1174,18 @@ class Installer(QObject):
             return
         self._cleanupBusy, self._cleanupReport = True, []
         self.cleanupChanged.emit()
+        from_offer = self._leftover.get("disk") == disk     # (the offer at the start closes meanwhile)
 
         def done(code, out):
             report = backend.parse_cleanup(out)
             if not report:
                 lines = [re.sub(r"^ERROR:?\s*", "", l.strip()) for l in out.splitlines() if l.strip() and "\t" not in l]
-                report = [{"kind": "kept", "text": sentence(lines[-1]) if lines else "The cleanup did not finish (error code %d)." % code}]
+                if code == 0 and not lines:
+                    report = [{"kind": "removed", "text": "Nothing was left to remove."}]
+                else:
+                    report = [{"kind": "kept", "text": sentence(lines[-1]) if lines else "The cleanup did not finish (error code %d)." % code}]
             self._cleanupBusy, self._cleanupReport = False, report
-            if self._leftover.get("disk") == disk:
+            if from_offer:
                 # asked for by the offer at the start (not on the Disk page, where the report shows)
                 self._leftover = {}
                 self.leftoverChanged.emit()

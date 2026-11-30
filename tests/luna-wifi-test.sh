@@ -75,7 +75,6 @@ esac
 EOF
 chmod +x "$T/bin"/*
 
-TAB=$(printf '\t')
 net() { printf '00:00:00:00:00:0%s\t2412\t-50\t%s\t%s\n' "$1" "$2" "$3"; }
 { net 1 '[WPA2-PSK-CCMP][ESS]' 'Home Net'; net 2 '[ESS]' 'Cafe'; net 3 '[WEP][ESS]' 'Old'
   net 4 '[RSN-SAE-CCMP][ESS]' '\xc3\xa0 la maison'; } > "$T/scan"

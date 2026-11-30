@@ -28,7 +28,8 @@ matter most here:
   every 0.5 s (`backend.RunDir`; `demo.DemoRun` has the same methods, so the demo
   runs the same code):
   `status` (key=value: `run` = the nonce, `pid`, `state` running|stopping|done|failed|stopped,
-  `mode`, `disk`, `exit`, `cleanup` complete|partial|erased|none, `left`), `out` (all it prints, followed
+  `mode`, `disk`, `exit`, `cleanup` complete|partial|erased|none, `left`, `cleaning` stop|failure while
+  it removes what it made: the page says "Stopping" or "Cleaning up"), `out` (all it prints, followed
   from byte 0; lines are split on `\n` only), `result` (the final message), `refused.NONCE`
   (one line, another run holds the lock; exit 75: the message is shown and the window follows the
   running one). Nothing shows up within 10 s: "did not start" with the end of
@@ -43,8 +44,9 @@ matter most here:
   `ended RUN STATE EXIT`, `crashed RUN`; an install.sh that does not know it counts as idle),
   `--stop` (prints `stopped`, `not running` or `still running`; after `still running` the page
   offers Stop again although the status says stopping), `--cleanup DISK` (lines `removed PART
-  BYTES`, `kept PART WHY`), and `--probe`, which says only `busy PID RUN` while a run holds the
-  lock, and lists `stale DISK PART BYTES LABEL KIND` (unfinished, empty, unknown). While an
+  BYTES`, `kept PART WHY`; nothing at all: nothing was left), and `--probe`, which says only
+  `busy PID RUN` while a run holds the lock (`busy` with both empty when the lock is not an
+  installation's, e.g. a clean-up: then the probe is tried again, nothing is followed), and lists `stale DISK PART BYTES LABEL KIND` (unfinished, empty, unknown). While an
   installation runs, nothing may end the program: closing the window, Escape, "Try",
   Restart and Power off open "Stop the installation?" (Main.qml `askStop`, Python `stopAsked`).
   SIGTERM/SIGHUP (the session ends) leave as a normal end does (`app.exit`, not `quit`, which the

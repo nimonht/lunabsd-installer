@@ -9,9 +9,11 @@ LPage {
               ? ((app.hw.HW_VENDOR || "") + " " + (app.hw.HW_MODEL || "")).trim() + ". What was found, and what works with " + app.distroName + "."
               : "What was found, and what works with " + app.distroName + "."
     code: app.stepCode(3)
-    readonly property bool noDisk: !installer.probing && installer.probeError === "" && (app.probe.disks || []).length === 0
-    ready: !installer.probing && installer.probeError === "" && (app.probe.disks || []).length > 0
-    hint: installer.probing ? "Looking at this computer"
+    // (until a probe has answered nothing is known: that is not "no disk")
+    readonly property bool looking: installer.probing || (!installer.probed && installer.probeError === "")
+    readonly property bool noDisk: !looking && installer.probeError === "" && (app.probe.disks || []).length === 0
+    ready: !looking && installer.probeError === "" && (app.probe.disks || []).length > 0
+    hint: looking ? "Looking at this computer"
           : installer.probeError !== "" ? "The check did not finish: press Try again"
           : noDisk ? "No disk was found"
           : ""
@@ -21,7 +23,7 @@ LPage {
         spacing: 24
 
         Panel {
-            visible: installer.probing
+            visible: looking
             Layout.fillWidth: true
             RowLayout {
                 width: parent.width

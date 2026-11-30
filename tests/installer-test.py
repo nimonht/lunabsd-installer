@@ -260,6 +260,17 @@ class Checks(unittest.TestCase):
             if any(w in label for w in scripts):
                 self.assertIn(xkb, backend.NON_LATIN_LAYOUTS, label)
 
+    def test_installed_system_gets_the_same_layouts(self):
+        """The installed system's KDE (stages/kde.sh) and login screen
+        (stages/desktop.sh) add US English to the same layouts as the live
+        session: the password chosen here is typed there."""
+        for stage in ("stages/kde.sh", "stages/desktop.sh"):
+            with open(os.path.join(backend.REPO, stage), encoding="utf-8") as f:
+                text = f.read()
+            m = re.search(r'^\s*([a-z|]+)\) _xkb="us,\$_xkb" _var="," _opt=grp:alt_shift_toggle ;;', text, re.M)
+            self.assertIsNotNone(m, "%s does not put US English first for non-Latin layouts" % stage)
+            self.assertEqual(set(m.group(1).split("|")), backend.NON_LATIN_LAYOUTS, stage)
+
 
 def source_answers(text):
     """Source the answers file with a real sh, return the variables."""

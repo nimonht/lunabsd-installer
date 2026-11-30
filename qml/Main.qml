@@ -118,6 +118,7 @@ ApplicationWindow {
         if (!imTouched) inputMethods = installer.langIms[code] ? [installer.langIms[code]] : []
     }
     function setLayout(xkb, touched) {
+        if (typeof xkb !== "string" || xkb === "") return      // (a table row without a layout)
         layout = xkb
         if (touched) layoutTouched = true
         installer.setKeyboard(xkb)
@@ -380,6 +381,7 @@ ApplicationWindow {
         modal: true
         padding: 0
         closePolicy: Popup.CloseOnEscape
+        onClosed: installer.clearLeftover()       // (Escape is "Leave it" too)
         Overlay.modal: Rectangle { color: Qt.rgba(0.27, 0.25, 0.22, 0.45) }
         background: Item {}
         contentItem: Panel {
@@ -413,7 +415,8 @@ ApplicationWindow {
                     LButton {
                         text: "Remove what the stopped installation left"
                         kind: "primary"
-                        enabled: !installer.cleanupBusy
+                        // (not while the first look at the disks runs: it may hold the pool open)
+                        enabled: !installer.cleanupBusy && !installer.probing
                         onClicked: installer.cleanupDisk(leftoverDialog.disk)
                     }
                 }

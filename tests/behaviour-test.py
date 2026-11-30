@@ -83,6 +83,7 @@ put() {	# STATE [EXIT CLEANUP LEFT]
 		[ -n "${2:-}" ] && echo "exit=$2"
 		[ -n "${3:-}" ] && echo "cleanup=$3"
 		[ -n "${4:-}" ] && echo "left=$4"
+		[ -n "${CLEANING:-}" ] && echo "cleaning=$CLEANING"
 		:
 	} > "$SD/status.tmp"
 	mv "$SD/status.tmp" "$SD/status"
@@ -92,6 +93,8 @@ say() { echo "$*"; echo "$*" >> "$LOGF"; }
 case "${1:-}" in
 --probe)
 	echo probe >> "$FD/probes"
+	# (a probe that dies half-way: one disk line, then an error)
+	if [ -f "$FD/probefail" ]; then printf 'disk\tnda0\t1000204886016\tdisk\tno\tempty\t\t1000204886016\tno\tthe disk is empty\tno\n'; echo "install.sh: gpart: something broke" >&2; exit 1; fi
 	if live || [ -f "$FD/lockheld" ]; then printf 'busy\t%s\t%s\n' "$(field pid)" "$(field run)"; exit 0; fi
 	cat "$FD/probe.txt"
 	[ -f "$FD/cleaned" ] || cat "$FD/stale.txt" 2> /dev/null
@@ -167,6 +170,9 @@ fail)
 	exit 1 ;;
 error)
 	say "ERROR: the fake disk is on fire"
+	# (install.sh's cleanup: the status says stopping, cleaning=failure, a while)
+	CLEANING=failure put stopping
+	sleep 1.5
 	put failed 1 complete
 	exit 1 ;;
 crash)
@@ -560,6 +566,12 @@ def t_error_line(h):
     if not h.ready_to_install():
         return
     h.click_text("Install now")
+    # while install.sh cleans up after its error: not "Stopping" (nobody asked for that)
+    h.expect(h.spin(lambda: inst.installState == "stopping", 5), "the cleanup was not shown (state %s)" % inst.installState)
+    h.wait(0.3)
+    h.expect(h.page().property("title") == "Cleaning up" and inst.runCleaning == "failure",
+             "the page during the cleanup after an error: %r" % h.page().property("title"))
+    h.expect(any("A problem ended the installation" in t for t in h.texts()), "the page does not say a problem ended it")
     h.expect(h.spin(lambda: inst.installState == "failed", 10), "no end (state %s)" % inst.installState)
     h.expect(inst.resultDetails == "The installation stopped with an error: the fake disk is on fire", repr(inst.resultDetails))
     h.expect(inst.resultCleanup.startswith("Nothing is lost"), repr(inst.resultCleanup))
@@ -690,6 +702,37 @@ def t_stop_gives_up(h):
     h.expect(inst.resultCleanup.startswith("Nothing is lost"), repr(inst.resultCleanup))
 
 
+def t_cleanup_nothing_left(h):
+    """--cleanup finds nothing to remove (it says nothing, exit 0): the report says
+    so, not that the cleanup failed."""
+    inst = h.installer
+    h.expect(h.spin(lambda: not inst.probing and inst.probe.get("disks"), 10), "the probe did not run")
+    inst.cleanupDisk("nda0")
+    h.expect(h.spin(lambda: not inst.cleanupBusy, 5), "the removal did not end")
+    h.expect([(r["kind"], r["text"]) for r in inst.cleanupReport] == [("removed", "Nothing was left to remove.")],
+             "the report: %r" % (inst.cleanupReport,))
+
+
+def t_probe_fails_on_disk_page(h):
+    """A look at the disks that fails (after "Back to the disk"): the Disk page
+    offers no disk from it, says so, and Try again looks again."""
+    inst = h.installer
+    h.expect(h.spin(lambda: not inst.probing and inst.probe.get("disks"), 10), "the probe did not run")
+    h.call("gotoPage", h.prop("diskPage"))
+    open(os.path.join(fake_dir(), "probefail"), "w").close()
+    inst.startProbe()
+    h.expect(h.spin(lambda: not inst.probing and inst.probeError != "", 10), "the failed probe is not reported")
+    h.wait(0.5)
+    h.expect(inst.probe.get("disks") == [], "disks from a failed probe are offered: %r" % (inst.probe.get("disks"),))
+    h.expect(any("Could not check the disks" in t.upper().title() or "COULD NOT CHECK THE DISKS" in t.upper() for t in h.texts()),
+             "the Disk page does not say that the check failed")
+    h.expect(h.page().property("ready") is False, "Next is possible after a failed check")
+    os.remove(os.path.join(fake_dir(), "probefail"))
+    h.click_text("Try again")
+    h.expect(h.spin(lambda: not inst.probing and inst.probeError == "" and inst.probe.get("disks"), 10),
+             "Try again did not look again")
+
+
 def t_stale_on_disk_page(h):
     """Stale partitions of the probe are listed on the Disk page, with a button
     that removes them and looks again."""
@@ -700,7 +743,7 @@ def t_stale_on_disk_page(h):
     h.wait(0.8)
     h.expect(h.find("Remove the unfinished installation (106 GB)", "LButton") is not None,
              "no button to remove the unfinished installation: %s" % [t for t in h.texts() if "nfinished" in t])
-    h.expect(any("cannot be looked into" in t for t in h.texts()), "the partition that cannot be inspected is not mentioned")
+    h.expect(any("cannot check" in t and "left alone" in t for t in h.texts()), "the partition that cannot be checked is not mentioned")
     h.click_text("Remove the unfinished installation (106 GB)")
     h.expect(h.spin(lambda: fake_lines("cleanups") == ["nda0"], 5), "--cleanup nda0 did not run")
     h.expect(h.spin(lambda: inst.cleanupReport and not inst.cleanupBusy and not inst.probing, 8), "no report of the removal")
@@ -893,6 +936,8 @@ TESTS = {
     "stop_gives_up": (t_stop_gives_up, "stubborn", False, ""),
     "lock_without_a_run": (t_lock_without_a_run, "slow", False, "lockheld"),
     "stale_on_disk_page": (t_stale_on_disk_page, "slow", False, "stale"),
+    "cleanup_nothing_left": (t_cleanup_nothing_left, "slow", False, ""),
+    "probe_fails_on_disk_page": (t_probe_fails_on_disk_page, "slow", False, ""),
     "network_delayed_address": (t_network_delayed_address, "slow", True, ""),
     "network_watch_after_connect": (t_network_watch_after_connect, "slow", True, ""),
     "network_page_rechecks": (t_network_page_rechecks, "slow", True, ""),
@@ -985,6 +1030,13 @@ class Behaviour(unittest.TestCase):
             if os.path.exists(src):
                 os.makedirs(os.path.dirname(os.path.join(cls.tree, rel)), exist_ok=True)
                 shutil.copy(src, os.path.join(cls.tree, rel))
+        # Without lunabsd-branding next to it (lunabsd-setup alone, not a composed
+        # tree) the logo is missing, and every page would warn that it cannot load it.
+        logo = os.path.join(cls.tree, "branding", "lunabsd-logo.svg")
+        if not os.path.exists(logo):
+            os.makedirs(os.path.dirname(logo), exist_ok=True)
+            with open(logo, "w") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="24"/></svg>\n')
         with open(os.path.join(cls.tree, "install.sh"), "w") as f:
             f.write(FAKE_INSTALL_SH)
 

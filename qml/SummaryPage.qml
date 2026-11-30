@@ -10,6 +10,7 @@ LPage {
     readonly property var d: app.selectedDisk
     readonly property bool modeOk: app.installMode === "erase" || app.installMode === "alongside"
     ready: d !== null && modeOk && (app.installMode !== "erase" || app.eraseConfirmed) && installer.installState === "idle"
+           && !installer.probing && installer.probeError === "" && !installer.cleanupBusy
     hint: d === null ? "Go back and choose a disk"
           : !modeOk ? "Go back and choose how to install"
           : app.installMode === "erase" && !app.eraseConfirmed ? "Tick the box to confirm erasing the disk"
