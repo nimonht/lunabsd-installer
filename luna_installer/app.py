@@ -72,7 +72,8 @@ def guarded(fn):
 def slot_results_work():
     """False when this PyQt6/Qt pair registers every pyqtSlot(result=...) as
     returning void, so QML gets undefined from it (PyQt6 6.11.0 with Qt 6.11.2
-    or newer, a known PyQt6 6.11.0 problem). Installer has no such slot;
+    or newer: PyQt6 carries an older copy of Qt's private QMetaMethodBuilder
+    layout). Installer has no such slot;
     this tells that the workaround is needed."""
     class Probe(QObject):
         @pyqtSlot(str, result=str)

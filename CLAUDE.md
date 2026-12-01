@@ -64,7 +64,8 @@ matter most here:
 - **No `pyqtSlot(..., result=...)` in `Installer`, ever.** FreeBSD's
   `py312-qt6-pyqt` 6.11.0 with Qt 6.11.2 or newer registers every slot with a
   `result` as returning void, so QML gets `undefined` from it (an ABI change in
-  Qt's private `QMetaMethodBuilder`; a known PyQt6 6.11.0 problem). What
+  Qt's private `QMetaMethodBuilder`, of which PyQt6 6.11.0 carries an older
+  copy). What
   still works: properties, signals with arguments and slot parameters. So
   Python gives QML data as properties (constant ones, or `notify=` ones
   computed when the probe or the installation ends) and signals; the one
