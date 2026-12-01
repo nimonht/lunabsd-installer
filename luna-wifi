@@ -12,7 +12,7 @@
 #                               (up to 45 s after the connection)
 #   luna-wifi status           STATE<TAB>SSID<TAB>IP of the Wi-Fi interface
 #   luna-wifi country [CC]     the Wi-Fi country in use (its channels), or set
-#                               it: CC is a two-letter code (VN, DE, US...).
+#                               it: CC is a two-letter code (JP, DE, US...).
 #                               The live system finds it from the access
 #                               points around; this is for when none says.
 #

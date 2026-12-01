@@ -42,7 +42,7 @@ LPage {
                 MenuRow {
                     title: "KDE Plasma"
                     tag: "RECOMMENDED"
-                    text: "Familiar and complete, easy if you come from Windows. Files, settings and apps in one place."
+                    text: "Familiar and complete. Files, settings and apps in one place."
                     checked: app.desktop === "kde"
                     onClicked: { app.desktop = "kde"; touched = true }
                 }

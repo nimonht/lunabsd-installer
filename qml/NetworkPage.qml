@@ -196,14 +196,14 @@ LPage {
                         wrapMode: Text.Wrap
                         color: app.cSoft
                         text: "Wi-Fi country: " + (installer.wifiCountry !== "" ? installer.wifiCountry : "not known")
-                              + ". Your network is missing? Enter your country's two-letter code (DE, VN, US...): the channels Wi-Fi may use depend on it."
+                              + ". Your network is missing? Enter your country's two-letter code (DE, JP, US...): the channels Wi-Fi may use depend on it."
                     }
                     LField {
                         id: countryField
                         Layout.fillWidth: false
                         Layout.preferredWidth: 120
                         label: "Country"
-                        placeholder: "VN"
+                        placeholder: "JP"
                         field.maximumLength: 2
                         onAccepted: if (countryButton.enabled) countryButton.clicked()
                     }

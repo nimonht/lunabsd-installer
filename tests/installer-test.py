@@ -162,13 +162,13 @@ class Checks(unittest.TestCase):
         self.assertEqual(backend.check_username("luna", reserved), "")
 
     def test_hostname(self):
-        for h in ["lunabsd", "alex-thinkpad", "a", "host.example.org", "A1"]:
+        for h in ["lunabsd", "alex-laptop", "a", "host.example.org", "A1"]:
             self.assertEqual(backend.check_hostname(h), "", h)
         for h in ["", "-x", "x-", "a b", "x_y", "a" * 65]:
             self.assertNotEqual(backend.check_hostname(h), "", h)
 
     def test_fullname(self):
-        self.assertEqual(backend.check_fullname("Nguyễn Văn A"), "")
+        self.assertEqual(backend.check_fullname("Zoë Łukasiewicz-Åström"), "")
         for n in ["", "a:b", 'a"b', "a\\b", "a\nb"]:
             self.assertNotEqual(backend.check_fullname(n), "", repr(n))
 
@@ -288,7 +288,7 @@ def source_answers(text):
 class Answers(unittest.TestCase):
     BASE = {
         "disk": "nda0", "mode": "alongside", "size_gb": 180, "fullname": "Alex Morgan",
-        "username": "alex", "hostname": "alex-thinkpad", "password": "secret",
+        "username": "alex", "hostname": "alex-laptop", "password": "secret",
         "timezone": "Europe/Berlin", "language": "de", "layout": "de", "desktop": "kde",
         "terminal": "fish", "input_methods": [],
     }
@@ -932,7 +932,7 @@ class InstallerBehaviour(unittest.TestCase):
         self.assertEqual(inst.defaultDiskName, "nda0")
         self.assertTrue(any("firmware boot menu" in x for x in inst.bootPlacesByDisk["nda0"]))
         self.assertEqual(inst.probeError, "")
-        self.assertEqual(inst.langZones["vi"], "Europe/Berlin")
+        self.assertEqual(inst.langZones["vi"], "Asia/Ho_Chi_Minh")
         self.assertEqual(inst.langLayouts["de"], "de")
         self.assertEqual(inst.langIms["ja"], "ja")
         self.assertEqual(inst.logFile, "/tmp/freebsd-install.log")

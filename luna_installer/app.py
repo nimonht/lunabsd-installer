@@ -540,7 +540,7 @@ class Installer(QObject):
 
     @pyqtProperty(str, notify=wifiChanged)
     def wifiCountry(self):
-        """The Wi-Fi country in use (its channels), e.g. VN; "" when unknown."""
+        """The Wi-Fi country in use (its channels), e.g. JP; "" when unknown."""
         return self._wifiCountry
 
     @pyqtSlot(str)
