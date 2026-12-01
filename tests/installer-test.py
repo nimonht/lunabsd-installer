@@ -107,13 +107,13 @@ class Checks(unittest.TestCase):
         self.assertEqual(backend.check_username("luna", reserved), "")
 
     def test_hostname(self):
-        for h in ["lunabsd", "alex-thinkpad", "a", "host.example.org", "A1"]:
+        for h in ["lunabsd", "alex-laptop", "a", "host.example.org", "A1"]:
             self.assertEqual(backend.check_hostname(h), "", h)
         for h in ["", "-x", "x-", "a b", "x_y", "a" * 65]:
             self.assertNotEqual(backend.check_hostname(h), "", h)
 
     def test_fullname(self):
-        self.assertEqual(backend.check_fullname("Nguyễn Văn A"), "")
+        self.assertEqual(backend.check_fullname("Zoë Łukasiewicz-Åström"), "")
         for n in ["", "a:b", 'a"b', "a\\b", "a\nb"]:
             self.assertNotEqual(backend.check_fullname(n), "", repr(n))
 
@@ -187,7 +187,7 @@ def source_answers(text):
 class Answers(unittest.TestCase):
     BASE = {
         "disk": "nda0", "mode": "alongside", "size_gb": 180, "fullname": "Alex Morgan",
-        "username": "alex", "hostname": "alex-thinkpad", "password": "secret",
+        "username": "alex", "hostname": "alex-laptop", "password": "secret",
         "timezone": "Europe/Berlin", "language": "de", "layout": "de", "desktop": "kde",
         "terminal": "fish", "input_methods": [],
     }

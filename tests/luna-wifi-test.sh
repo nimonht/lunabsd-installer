@@ -63,7 +63,7 @@ try() {
 
 try "a WPA password, as typed" "Home Net" 'secret12' COMPLETED 0 'set psk "secret12"'
 try "spaces, quotes, \$, backslash, backquote: all kept" "Home Net" 'pa ss"w$\d`x' COMPLETED 0 'set psk "pa ss"w$\d`x"'
-try "Vietnamese letters are kept" "Home Net" 'Gr\xc3\xbc\xc3\x9fe-123' COMPLETED 0 'set psk "Gr\xc3\xbc\xc3\x9fe-123"'
+try "non-ASCII letters are kept" "Home Net" 'Grüße-Ωμέγα-123' COMPLETED 0 'set psk "Grüße-Ωμέγα-123"'
 try "64 hex digits: the key itself" "Home Net" "$(printf '%064d' 7)" COMPLETED 0 "set psk $(printf '%064d' 7)"
 try "the connection is saved" "Home Net" 'secret12' COMPLETED 0 save_config
 try "an open network: no password" "Cafe" '' COMPLETED 0 'set key_mgmt NONE'

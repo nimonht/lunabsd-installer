@@ -142,7 +142,7 @@ ApplicationWindow {
         encrypt = true
         fullname = "Alex Morgan"
         username = "alex"
-        hostname = "alex-thinkpad"
+        hostname = "alex-laptop"
         password = "correct horse battery"
         timezone = "Europe/Berlin"
     }
